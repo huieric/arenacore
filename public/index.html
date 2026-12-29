@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArenaCore — realtime game server core demo</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #e6e9f5; margin: 0; padding: 24px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.sub { color: #9aa3c7; margin: 0 0 18px; font-size: 14px; }
+  .cards { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  .card { background: #141a33; border: 1px solid #26305c; border-radius: 10px; padding: 12px 16px; min-width: 130px; }
+  .card .label { font-size: 12px; color: #9aa3c7; text-transform: uppercase; letter-spacing: .06em; }
+  .card .value { font-size: 26px; font-weight: 700; }
+  button { background: #3b5bff; color: white; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 14px; cursor: pointer; }
+  button:hover { background: #2f4be0; }
+  canvas { background: #0e1430; border: 1px solid #26305c; border-radius: 10px; max-width: 100%; }
+  .note { color: #9aa3c7; font-size: 13px; margin-top: 12px; }
+  code { background: #141a33; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>ArenaCore</h1>
+<p class="sub">Realtime game server core — presence, parties, rating-bucket matchmaking, authoritative 20Hz room ticks. Node.js standard library only.</p>
+<div class="cards">
+  <div class="card"><div class="label">Connections</div><div class="value" id="connections">–</div></div>
+  <div class="card"><div class="label">In queue</div><div class="value" id="queue">–</div></div>
+  <div class="card"><div class="label">Active rooms</div><div class="value" id="rooms">–</div></div>
+  <div class="card"><div class="label">Matches created</div><div class="value" id="matches">–</div></div>
+  <div class="card"><div class="label">Ticks processed</div><div class="value" id="ticks">–</div></div>
+</div>
+<button id="spawn">Spawn 20 simulated bots</button>
+<p class="note">Bots are server-side simulations for this demo, not real users. They queue, get matched by rating, and fight for the center capture zone. Raw metrics: <code>/metrics</code> · health: <code>/health</code> · state JSON: <code>/api/state</code></p>
+<canvas id="arena" width="720" height="420"></canvas>
+<p class="note" id="roomLabel">No active room yet — spawn bots to watch a match.</p>
+<script>
+const canvas = document.getElementById('arena');
+const ctx = canvas.getContext('2d');
+document.getElementById('spawn').addEventListener('click', async () => {
+  await fetch('/api/simulate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ count: 20 }) });
+  refresh();
+});
+function draw(room) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const scaleX = canvas.width / 100, scaleY = canvas.height / 100;
+  ctx.strokeStyle = '#26305c';
+  for (let i = 0; i <= 10; i++) {
+    ctx.beginPath(); ctx.moveTo(i * 10 * scaleX, 0); ctx.lineTo(i * 10 * scaleX, canvas.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i * 10 * scaleY); ctx.lineTo(canvas.width, i * 10 * scaleY); ctx.stroke();
+  }
+  if (!room) return;
+  ctx.fillStyle = 'rgba(255, 209, 102, 0.18)';
+  ctx.beginPath();
+  ctx.arc(room.zone.x * scaleX, room.zone.y * scaleY, room.zone.radius * scaleX, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffd166'; ctx.stroke();
+  for (const p of room.players) {
+    ctx.fillStyle = p.team === 0 ? '#4cc9f0' : '#f72585';
+    ctx.beginPath();
+    ctx.arc(p.x * scaleX, p.y * scaleY, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e6e9f5';
+    ctx.font = '11px sans-serif';
+    ctx.fillText(p.name, p.x * scaleX + 12, p.y * scaleY + 4);
+  }
+  document.getElementById('roomLabel').textContent =
+    room.roomId + ' · tick ' + room.tick + ' · ' + room.remainingSeconds + 's left · team scores ' +
+    room.teamScores[0] + ' : ' + room.teamScores[1];
+}
+async function refresh() {
+  try {
+    const state = await (await fetch('/api/state')).json();
+    document.getElementById('connections').textContent = state.connections;
+    document.getElementById('queue').textContent = state.queuePlayers;
+    document.getElementById('rooms').textContent = state.roomCount;
+    document.getElementById('matches').textContent = state.matchesCreated;
+    document.getElementById('ticks').textContent = state.ticksTotal;
+    draw(state.rooms[0] || null);
+    if (!state.rooms[0]) document.getElementById('roomLabel').textContent = 'No active room yet — spawn bots to watch a match.';
+  } catch (e) { /* server restarting */ }
+}
+refresh();
+setInterval(refresh, 500);
+</script>
+</body>
+</html>
